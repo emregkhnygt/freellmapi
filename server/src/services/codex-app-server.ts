@@ -1,6 +1,5 @@
 import { spawn } from 'node:child_process';
 import { realpath, stat } from 'node:fs/promises';
-import path from 'node:path';
 
 const DEFAULT_TIMEOUT_MS = 120_000;
 const MAX_TIMEOUT_MS = 300_000;
@@ -78,8 +77,6 @@ export async function runCodexTask(args: Record<string, unknown>): Promise<unkno
     let stderrTail = '';
     let output = '';
     let settled = false;
-    let turnStarted = false;
-    let turnDone = false;
     const pending = new Map<number, { resolve: (value: any) => void; reject: (error: Error) => void }>();
 
     const finish = (error?: Error, result?: unknown) => {
@@ -99,8 +96,10 @@ export async function runCodexTask(args: Record<string, unknown>): Promise<unkno
       const id = nextId++;
       const message: Record<string, unknown> = { jsonrpc: '2.0', id, method };
       if (params) message.params = params;
-      child.stdin.write(`${JSON.stringify(message)}\n`);
-      return new Promise<any>((res, rej) => pending.set(id, { resolve: res, reject: rej }));
+      return new Promise<any>((res, rej) => {
+        pending.set(id, { resolve: res, reject: rej });
+        child.stdin.write(`${JSON.stringify(message)}\n`);
+      });
     };
 
     const notify = (method: string, params?: Record<string, unknown>) => {
@@ -109,7 +108,7 @@ export async function runCodexTask(args: Record<string, unknown>): Promise<unkno
       child.stdin.write(`${JSON.stringify(message)}\n`);
     };
 
-    const onMessage = async (message: RpcMessage) => {
+    const onMessage = (message: RpcMessage) => {
       if (message.id !== undefined) {
         const request = pending.get(message.id);
         if (request) {
@@ -128,7 +127,6 @@ export async function runCodexTask(args: Record<string, unknown>): Promise<unkno
           output = item.text.slice(0, MAX_OUTPUT_CHARS);
         }
       } else if (message.method === 'turn/completed') {
-        turnDone = true;
         finish(undefined, {
           status: message.params?.turn?.status || 'completed',
           mode,
@@ -190,7 +188,6 @@ export async function runCodexTask(args: Record<string, unknown>): Promise<unkno
           input: [{ type: 'text', text: prompt }],
         });
         if (!turn?.turn?.id) throw new Error('Codex App Server did not return a turn id');
-        turnStarted = true;
       } catch (error) {
         finish(error instanceof Error ? error : new Error('Codex App Server request failed'));
       }
