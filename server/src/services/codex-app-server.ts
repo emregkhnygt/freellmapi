@@ -1,5 +1,7 @@
 import { spawn } from 'node:child_process';
 import { realpath, stat } from 'node:fs/promises';
+import { isAbsolute } from 'node:path';
+import { sanitizeProviderErrorMessage } from '../lib/error-redaction.js';
 
 const DEFAULT_TIMEOUT_MS = 120_000;
 const MAX_TIMEOUT_MS = 300_000;
@@ -23,7 +25,9 @@ function configuredWorkspace(): string {
 }
 
 async function resolveWorkspace(): Promise<string> {
-  const workspace = await realpath(configuredWorkspace());
+  const configured = configuredWorkspace();
+  if (!isAbsolute(configured)) throw new Error('MCP_CODEX_WORKSPACE must be an absolute path');
+  const workspace = await realpath(configured);
   const info = await stat(workspace);
   if (!info.isDirectory()) throw new Error('MCP_CODEX_WORKSPACE must point to a directory');
   return workspace;
@@ -158,7 +162,7 @@ export async function runCodexTask(args: Record<string, unknown>): Promise<unkno
     child.on('error', error => finish(new Error(`Could not start Codex App Server: ${error.message}`)));
     child.on('exit', code => {
       if (!settled) {
-        const detail = stderrTail.trim();
+        const detail = sanitizeProviderErrorMessage(stderrTail.trim());
         finish(new Error(`Codex App Server exited before completing the task (code ${code ?? 'unknown'})${detail ? `: ${detail}` : ''}`));
       }
     });
