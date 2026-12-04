@@ -12,6 +12,7 @@ import { getCompressionStats } from '../services/compression/stats.js';
 import { getQuotaOutlook } from '../services/quota-outlook.js';
 import { sanitizeProviderErrorMessage } from '../lib/error-redaction.js';
 import { z } from 'zod';
+import { codexBridgeStatus, runCodexTask } from '../services/codex-app-server.js';
 
 // ─────────────────────────────────────────────────────────────────────────
 // MCP server for the gateway (POST /mcp) — Model Context Protocol over
@@ -428,6 +429,28 @@ interface McpTool {
 const READ_ONLY_LOCAL = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
 
 const TOOLS: Record<string, McpTool> = {
+  codex_status: {
+    title: 'Check Codex App Server bridge',
+    description: 'Report whether the local Codex App Server bridge is configured and whether workspace writes are explicitly enabled. Does not start Codex or inspect files.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    annotations: READ_ONLY_LOCAL,
+    run: () => codexBridgeStatus(),
+  },
+  codex_run: {
+    title: 'Run a task with local Codex',
+    description: 'Run a bounded task through the local Codex App Server in the configured workspace. Read-only is the default. Workspace writes require MCP_CODEX_ALLOW_WORKSPACE_WRITE=1 and an explicit workspace_write mode. No arbitrary working directory or shell command is accepted.',
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        prompt: { type: 'string', minLength: 1, maxLength: 20000, description: 'Task instructions for Codex.' },
+        mode: { type: 'string', enum: ['read_only', 'workspace_write'], default: 'read_only' },
+      },
+      required: ['prompt'],
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+    run: runCodexTask,
+  },
   ask_freellmapi: {
     title: 'Ask FreeLLMAPI',
     description: 'Use this when the user explicitly wants a FreeLLMAPI model to answer, analyze, rewrite, summarize, or generate text. Routes through the configured free-provider pool. Defaults to the server\'s MCP_INFERENCE_DEFAULT_MODEL (auto when unset). Returns the answer plus model, routing, cache, execution, and token-usage metadata.',
