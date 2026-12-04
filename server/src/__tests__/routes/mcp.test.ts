@@ -172,6 +172,17 @@ describe('MCP server (/mcp, stateless Streamable HTTP)', () => {
     expect(toolResultJson(body)).toMatchObject({ configured: false, workspace_write_enabled: false, default_mode: 'read_only' });
   });
 
+  it('codex_run fails closed when the workspace is not configured', async () => {
+    delete process.env.MCP_CODEX_WORKSPACE;
+    delete process.env.MCP_CODEX_ALLOW_WORKSPACE_WRITE;
+    const { body } = await rpc({
+      jsonrpc: '2.0', id: 32, method: 'tools/call',
+      params: { name: 'codex_run', arguments: { prompt: 'Return only OK' } },
+    });
+    expect(body.result.isError).toBe(true);
+    expect(body.result.content[0].text).toContain('MCP_CODEX_WORKSPACE is missing');
+  });
+
   it('list_models returns catalog entries with supported_parameters', async () => {
     const { body } = await rpc({
       jsonrpc: '2.0', id: 3, method: 'tools/call',
