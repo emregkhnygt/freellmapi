@@ -12,6 +12,7 @@ import { getCompressionStats } from '../services/compression/stats.js';
 import { getQuotaOutlook } from '../services/quota-outlook.js';
 import { sanitizeProviderErrorMessage } from '../lib/error-redaction.js';
 import { z } from 'zod';
+import { codexBridgeStatus, runCodexTask } from '../services/codex-app-server.js';
 
 // ─────────────────────────────────────────────────────────────────────────
 // MCP server for the gateway (POST /mcp) — Model Context Protocol over
@@ -428,6 +429,28 @@ interface McpTool {
 const READ_ONLY_LOCAL = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
 
 const TOOLS: Record<string, McpTool> = {
+  codex_status: {
+    title: 'Check Codex App Server bridge',
+    description: 'Report whether the local Codex App Server bridge is configured and whether workspace writes are explicitly enabled. Does not start Codex or inspect files.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    annotations: READ_ONLY_LOCAL,
+    run: () => codexBridgeStatus(),
+  },
+  codex_run: {
+    title: 'Run a task with local Codex',
+    description: 'Run a bounded task through the local Codex App Server in the configured workspace. Read-only is the default. Workspace writes require MCP_CODEX_ALLOW_WORKSPACE_WRITE=1 and an explicit workspace_write mode. No arbitrary working directory or shell command is accepted.',
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        prompt: { type: 'string', minLength: 1, maxLength: 20000, description: 'Task instructions for Codex.' },
+        mode: { type: 'string', enum: ['read_only', 'workspace_write'], default: 'read_only' },
+      },
+      required: ['prompt'],
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+    run: runCodexTask,
+  },
   ask_freellmapi: {
     title: 'Ask FreeLLMAPI',
     description: 'Use this when the user explicitly wants a FreeLLMAPI model to answer, analyze, rewrite, summarize, or generate text. Routes through the configured free-provider pool. Defaults to the server\'s MCP_INFERENCE_DEFAULT_MODEL (auto when unset). Returns the answer plus model, routing, cache, execution, and token-usage metadata.',
@@ -596,7 +619,7 @@ async function dispatchRpc(msg: JsonRpcRequest, id: number | string | null, req:
         protocolVersion: PROTOCOL_VERSION,
         capabilities: { tools: {} },
         serverInfo: { name: 'freellmapi', version: '1.0.0' },
-        instructions: 'Use ask_freellmapi when the user explicitly asks FreeLLMAPI or one of its models to perform a text task. Use healthcheck before troubleshooting availability; list_models for model choice; provider_health, provider_list, usage_summary, cache_stats, compression_stats, quota_outlook, and routing_info for diagnostics. set_routing_strategy changes server state. web_search searches the web through the configured search providers. clear_cache flushes cached responses.',
+        instructions: 'Use ask_freellmapi when the user explicitly asks FreeLLMAPI or one of its models to perform a text task. Use healthcheck before troubleshooting availability; list_models for model choice; provider_health, provider_list, usage_summary, cache_stats, compression_stats, quota_outlook, and routing_info for diagnostics. set_routing_strategy changes server state. web_search searches the web through the configured search providers. clear_cache flushes cached responses. codex_status checks the local Codex App Server bridge; codex_run delegates a bounded task to the configured local Codex workspace.',
       });
     }
     case 'ping':

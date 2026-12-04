@@ -1,10 +1,22 @@
-import { describe, it, expect, beforeAll, vi } from 'vitest';
+import { describe, it, expect, beforeAll, afterEach, vi } from 'vitest';
 import type { Express } from 'express';
 import { createApp } from '../../app.js';
 import { initDb, getDb, getUnifiedApiKey, setSetting } from '../../db/index.js';
 import { encrypt } from '../../lib/crypto.js';
 
 let app: Express;
+
+const originalCodexEnvironment = {
+  MCP_CODEX_WORKSPACE: process.env.MCP_CODEX_WORKSPACE,
+  MCP_CODEX_ALLOW_WORKSPACE_WRITE: process.env.MCP_CODEX_ALLOW_WORKSPACE_WRITE,
+};
+
+afterEach(() => {
+  for (const [key, value] of Object.entries(originalCodexEnvironment)) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+});
 
 async function rpc(message: unknown, opts: { auth?: boolean } = {}) {
   const server = app.listen(0, '127.0.0.1');
@@ -135,6 +147,8 @@ describe('MCP server (/mcp, stateless Streamable HTTP)', () => {
       'ask_freellmapi',
       'cache_stats',
       'clear_cache',
+      'codex_run',
+      'codex_status',
       'compression_stats',
       'healthcheck',
       'list_models',
@@ -161,6 +175,34 @@ describe('MCP server (/mcp, stateless Streamable HTTP)', () => {
     expect(ask.inputSchema.required).toEqual(['prompt']);
     expect(ask.outputSchema.required).toContain('usage');
     expect(ask.annotations).toEqual({ readOnlyHint: true, destructiveHint: false, openWorldHint: true });
+  });
+
+  it('codex_status reports a disabled-by-default bridge without starting a process', async () => {
+    delete process.env.MCP_CODEX_WORKSPACE;
+    delete process.env.MCP_CODEX_ALLOW_WORKSPACE_WRITE;
+    const { body } = await rpc({ jsonrpc: '2.0', id: 31, method: 'tools/call', params: { name: 'codex_status' } });
+    expect(toolResultJson(body)).toMatchObject({ configured: false, workspace_write_enabled: false, default_mode: 'read_only' });
+  });
+
+  it('codex_run fails closed when the workspace is not configured', async () => {
+    delete process.env.MCP_CODEX_WORKSPACE;
+    delete process.env.MCP_CODEX_ALLOW_WORKSPACE_WRITE;
+    const { body } = await rpc({
+      jsonrpc: '2.0', id: 32, method: 'tools/call',
+      params: { name: 'codex_run', arguments: { prompt: 'Return only OK' } },
+    });
+    expect(body.result.isError).toBe(true);
+    expect(body.result.content[0].text).toContain('MCP_CODEX_WORKSPACE is missing');
+  });
+
+  it('codex_run refuses workspace writes unless the server-side gate is enabled', async () => {
+    delete process.env.MCP_CODEX_ALLOW_WORKSPACE_WRITE;
+    const { body } = await rpc({
+      jsonrpc: '2.0', id: 33, method: 'tools/call',
+      params: { name: 'codex_run', arguments: { prompt: 'Modify a file', mode: 'workspace_write' } },
+    });
+    expect(body.result.isError).toBe(true);
+    expect(body.result.content[0].text).toContain('workspace_write is disabled');
   });
 
   it('list_models returns catalog entries with supported_parameters', async () => {
