@@ -144,14 +144,25 @@ export async function runCodexTask(args: Record<string, unknown>): Promise<unkno
       } else if (message.method === 'turn/completed') {
         const status = message.params?.turn?.status || 'completed';
         const turnError = message.params?.turn?.error?.message;
-        finish(undefined, {
+        const result = {
           status,
           mode,
           workspace: cwd,
           output: output.trim(),
           error: typeof turnError === 'string' ? sanitizeProviderErrorMessage(turnError) : null,
           turn_id: message.params?.turn?.id || null,
-        });
+        };
+
+        // A completed notification can describe a failed, cancelled, or
+        // interrupted turn. Never report those outcomes as a successful MCP call.
+        if (status !== 'completed' || turnError) {
+          const detail = typeof turnError === 'string' && turnError.trim()
+            ? sanitizeProviderErrorMessage(turnError)
+            : `Codex task ended with status: ${status}`;
+          finish(new Error(detail));
+        } else {
+          finish(undefined, result);
+        }
       }
     };
 
