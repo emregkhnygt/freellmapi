@@ -133,6 +133,8 @@ describe('MCP server (/mcp, stateless Streamable HTTP)', () => {
     const names = body.result.tools.map((t: any) => t.name).sort();
     expect(names).toEqual([
       'ask_freellmapi',
+      'codex_run',
+      'codex_status',
       'cache_stats',
       'clear_cache',
       'compression_stats',
@@ -161,6 +163,13 @@ describe('MCP server (/mcp, stateless Streamable HTTP)', () => {
     expect(ask.inputSchema.required).toEqual(['prompt']);
     expect(ask.outputSchema.required).toContain('usage');
     expect(ask.annotations).toEqual({ readOnlyHint: true, destructiveHint: false, openWorldHint: true });
+  });
+
+  it('codex_status reports a disabled-by-default bridge without starting a process', async () => {
+    delete process.env.MCP_CODEX_WORKSPACE;
+    delete process.env.MCP_CODEX_ALLOW_WORKSPACE_WRITE;
+    const { body } = await rpc({ jsonrpc: '2.0', id: 31, method: 'tools/call', params: { name: 'codex_status' } });
+    expect(toolResultJson(body)).toMatchObject({ configured: false, workspace_write_enabled: false, default_mode: 'read_only' });
   });
 
   it('list_models returns catalog entries with supported_parameters', async () => {
