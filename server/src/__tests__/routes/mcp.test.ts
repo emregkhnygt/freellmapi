@@ -133,10 +133,10 @@ describe('MCP server (/mcp, stateless Streamable HTTP)', () => {
     const names = body.result.tools.map((t: any) => t.name).sort();
     expect(names).toEqual([
       'ask_freellmapi',
-      'codex_run',
-      'codex_status',
       'cache_stats',
       'clear_cache',
+      'codex_run',
+      'codex_status',
       'compression_stats',
       'healthcheck',
       'list_models',
