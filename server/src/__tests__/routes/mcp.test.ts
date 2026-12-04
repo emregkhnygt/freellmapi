@@ -1,10 +1,22 @@
-import { describe, it, expect, beforeAll, vi } from 'vitest';
+import { describe, it, expect, beforeAll, afterEach, vi } from 'vitest';
 import type { Express } from 'express';
 import { createApp } from '../../app.js';
 import { initDb, getDb, getUnifiedApiKey, setSetting } from '../../db/index.js';
 import { encrypt } from '../../lib/crypto.js';
 
 let app: Express;
+
+const originalCodexEnvironment = {
+  MCP_CODEX_WORKSPACE: process.env.MCP_CODEX_WORKSPACE,
+  MCP_CODEX_ALLOW_WORKSPACE_WRITE: process.env.MCP_CODEX_ALLOW_WORKSPACE_WRITE,
+};
+
+afterEach(() => {
+  for (const [key, value] of Object.entries(originalCodexEnvironment)) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+});
 
 async function rpc(message: unknown, opts: { auth?: boolean } = {}) {
   const server = app.listen(0, '127.0.0.1');
