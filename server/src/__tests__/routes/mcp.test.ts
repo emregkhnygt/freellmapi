@@ -183,6 +183,16 @@ describe('MCP server (/mcp, stateless Streamable HTTP)', () => {
     expect(body.result.content[0].text).toContain('MCP_CODEX_WORKSPACE is missing');
   });
 
+  it('codex_run refuses workspace writes unless the server-side gate is enabled', async () => {
+    delete process.env.MCP_CODEX_ALLOW_WORKSPACE_WRITE;
+    const { body } = await rpc({
+      jsonrpc: '2.0', id: 33, method: 'tools/call',
+      params: { name: 'codex_run', arguments: { prompt: 'Modify a file', mode: 'workspace_write' } },
+    });
+    expect(body.result.isError).toBe(true);
+    expect(body.result.content[0].text).toContain('workspace_write is disabled');
+  });
+
   it('list_models returns catalog entries with supported_parameters', async () => {
     const { body } = await rpc({
       jsonrpc: '2.0', id: 3, method: 'tools/call',
