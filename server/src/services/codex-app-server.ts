@@ -33,6 +33,17 @@ async function resolveWorkspace(): Promise<string> {
   return workspace;
 }
 
+function codexChildEnvironment(): NodeJS.ProcessEnv {
+  // Do not forward FreeLLMAPI provider keys or server secrets to the Codex agent.
+  const allowed = ['PATH', 'HOME', 'USER', 'LOGNAME', 'TMPDIR', 'LANG', 'TERM', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'CODEX_HOME'];
+  const env: NodeJS.ProcessEnv = {};
+  for (const key of allowed) {
+    const value = process.env[key];
+    if (value) env[key] = value;
+  }
+  return env;
+}
+
 function timeoutMs(): number {
   const parsed = Number(process.env.MCP_CODEX_TIMEOUT_MS);
   return Number.isInteger(parsed) && parsed >= 5_000 && parsed <= MAX_TIMEOUT_MS
@@ -72,7 +83,7 @@ export async function runCodexTask(args: Record<string, unknown>): Promise<unkno
   return new Promise((resolve, reject) => {
     const child = spawn(command, ['app-server'], {
       cwd,
-      env: process.env,
+      env: codexChildEnvironment(),
       stdio: ['pipe', 'pipe', 'pipe'],
     });
 
@@ -98,7 +109,7 @@ export async function runCodexTask(args: Record<string, unknown>): Promise<unkno
 
     const send = (method: string, params?: Record<string, unknown>) => {
       const id = nextId++;
-      const message: Record<string, unknown> = { jsonrpc: '2.0', id, method };
+      const message: Record<string, unknown> = { id, method };
       if (params) message.params = params;
       return new Promise<any>((res, rej) => {
         pending.set(id, { resolve: res, reject: rej });
@@ -107,7 +118,7 @@ export async function runCodexTask(args: Record<string, unknown>): Promise<unkno
     };
 
     const notify = (method: string, params?: Record<string, unknown>) => {
-      const message: Record<string, unknown> = { jsonrpc: '2.0', method };
+      const message: Record<string, unknown> = { method };
       if (params) message.params = params;
       child.stdin.write(`${JSON.stringify(message)}\n`);
     };
@@ -117,7 +128,7 @@ export async function runCodexTask(args: Record<string, unknown>): Promise<unkno
         const request = pending.get(message.id);
         if (request) {
           pending.delete(message.id);
-          if (message.error) request.reject(new Error(message.error.message || 'Codex App Server request failed'));
+          if (message.error) request.reject(new Error(sanitizeProviderErrorMessage(message.error.message || 'Codex App Server request failed')));
           else request.resolve(message.result);
         }
         return;
@@ -131,11 +142,14 @@ export async function runCodexTask(args: Record<string, unknown>): Promise<unkno
           output = item.text.slice(0, MAX_OUTPUT_CHARS);
         }
       } else if (message.method === 'turn/completed') {
+        const status = message.params?.turn?.status || 'completed';
+        const turnError = message.params?.turn?.error?.message;
         finish(undefined, {
-          status: message.params?.turn?.status || 'completed',
+          status,
           mode,
           workspace: cwd,
           output: output.trim(),
+          error: typeof turnError === 'string' ? sanitizeProviderErrorMessage(turnError) : null,
           turn_id: message.params?.turn?.id || null,
         });
       }
@@ -159,7 +173,7 @@ export async function runCodexTask(args: Record<string, unknown>): Promise<unkno
     child.stderr.on('data', (chunk: string) => {
       stderrTail = (stderrTail + chunk).slice(-4_000);
     });
-    child.on('error', error => finish(new Error(`Could not start Codex App Server: ${error.message}`)));
+    child.on('error', error => finish(new Error(`Could not start Codex App Server: ${sanitizeProviderErrorMessage(error.message)}`)));
     child.on('exit', code => {
       if (!settled) {
         const detail = sanitizeProviderErrorMessage(stderrTail.trim());
